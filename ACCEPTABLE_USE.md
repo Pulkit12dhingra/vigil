@@ -4,9 +4,9 @@ Vigil is a defensive tool. This policy states how the maintainers intend it to b
 
 ## A note on the license
 
-Vigil is released under the Apache License 2.0, which **does not restrict how the software is used**.
+Vigil is released under the GNU AGPL-3.0, which **does not restrict how the software is used**.
 This document is a policy statement and a request, not an additional license term, and it does not
-change your rights under Apache-2.0. What it describes is, however, largely what the law already
+change your rights under the AGPL-3.0. What it describes is, however, largely what the law already
 requires: using security tooling against systems you are not authorised to test is illegal in most
 jurisdictions regardless of which license the tool carries.
 
@@ -35,7 +35,7 @@ jurisdictions regardless of which license the tool carries.
 
 You are responsible for having the authorisation your use requires and for complying with the law
 and with the terms of the public data services Vigil queries (crt.sh, CISA, FIRST, Have I Been
-Pwned). As stated in sections 7 and 8 of the Apache License 2.0, the software is provided "as is"
+Pwned). As stated in sections 15 and 16 of the AGPL-3.0, the software is provided "as is"
 and the maintainers and contributors are not liable for how it is used.
 
 If you are unsure whether a use is authorised, it isn't until you have it in writing.

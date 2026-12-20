@@ -28,10 +28,13 @@ spec-writer / implementer separation described there.
 
 ## Licensing of contributions
 
-- Contributions are accepted under the Apache License 2.0 (section 5 of the license).
+- Contributions are accepted under the project's licence, the GNU AGPL-3.0-or-later.
 - Sign off every commit with the [Developer Certificate of Origin](https://developercertificate.org/):
   `git commit -s` adds `Signed-off-by: Your Name <you@example.com>`, certifying you have the right to
-  submit the work.
-- Dependencies must have Apache-2.0-compatible licenses (MIT, BSD, Apache-2.0, ISC, PSF...).
+  submit the work. By signing off you also agree that the maintainer may offer the project (including
+  your contribution) under a separate commercial licence — this is what keeps the open-core model
+  viable; your contribution always remains available under the AGPL as well.
+- Dependencies must have AGPL-3.0-compatible licenses (MIT, BSD, ISC, Apache-2.0, PSF...). Apache-2.0
+  is one-way compatible *into* AGPL-3.0, which is why the core can move to AGPL while still using it.
 - **GPL/AGPL tools** (for example OpenVAS/GVM, reNgine) may only be invoked as separate external
   processes or services. Never import, link, vendor or copy their code into Vigil.

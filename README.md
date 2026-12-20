@@ -1,6 +1,6 @@
 # Vigil
 
-![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)
+![License](https://img.shields.io/badge/license-AGPL%203.0-blue.svg)
 ![Python](https://img.shields.io/badge/python-3.11%2B-blue.svg)
 ![Status](https://img.shields.io/badge/status-v0.1%20early-orange.svg)
 ![Tests](https://img.shields.io/badge/tests-177%20passing-brightgreen.svg)
@@ -331,10 +331,12 @@ Phase 4b and parts of Phase 3 (remediation, validation) are still to come. Vigil
 "hack back": responses stay inside your own environment, and active checks only ever touch hosts you
 have proven you own. See [docs/architecture.md](docs/architecture.md) for the agent layout.
 
-The intended shape is **open core**: this Community edition (everything in this repo, Apache-2.0) stays
+The intended shape is **open core**: this Community edition (everything in this repo, AGPL-3.0) stays
 free and self-hostable, and a later Sensor/Pro edition packages the phase-4 appliance with managed
-hosting and support. Hardening such as anti-tamper and reverse-engineering resistance belongs to that
-shipped appliance, not to this open source core.
+hosting, a multi-tenant dashboard and support. The AGPL means anyone who offers Vigil as a network
+service must publish their changes; as the copyright holder we can also grant commercial licences to
+those who prefer not to. Hardening such as anti-tamper and reverse-engineering resistance belongs to
+that shipped appliance, not to this open source core.
 
 ## Responsible use, security, provenance
 
@@ -346,4 +348,6 @@ shipped appliance, not to this open source core.
 
 ## License
 
-Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+GNU Affero General Public License v3.0 or later (AGPL-3.0). See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+For a commercial licence (to use Vigil in a closed-source or hosted product without the AGPL's
+source-publication obligations), contact the maintainer.
