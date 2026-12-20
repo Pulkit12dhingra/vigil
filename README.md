@@ -1,5 +1,11 @@
 # Vigil
 
+![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)
+![Python](https://img.shields.io/badge/python-3.11%2B-blue.svg)
+![Status](https://img.shields.io/badge/status-v0.1%20early-orange.svg)
+![Tests](https://img.shields.io/badge/tests-177%20passing-brightgreen.svg)
+![Defensive only](https://img.shields.io/badge/scope-defensive%20only-informational.svg)
+
 **Open source early warning for your own attack surface: know you're being targeted before the attack.**
 
 Vigil watches public data about the domains and software *you have proven you own*, and tells you when
@@ -11,7 +17,8 @@ something new.
 
 > **Status: v0.1, passive by default.** Out of the box Vigil only reads public data sources — it does
 > not scan, probe or send traffic to anything. Phase 3 adds an opt-in active mode (`vigil scan
-> --active`) that probes *only hosts you have proven you own*; it stays off unless you turn it on. It is
+> --active`) that probes *only hosts you have proven you own*; Phase 4 adds an opt-in deception sensor
+> (`vigil sensor`) you deploy on a host of your own. Both stay off unless you turn them on. It is
 > early software: expect rough edges and false positives, and treat its output as a prompt to look, not
 > as a verdict.
 
@@ -281,7 +288,7 @@ vigil.yaml ──> Config
 
 ```bash
 uv venv && uv pip install -e '.[dev]'
-.venv/bin/pytest            # 56 tests, all offline (HTTP mocked with respx)
+.venv/bin/pytest            # 177 tests, all offline (HTTP mocked with respx)
 ```
 
 The test suite makes no network calls, so it is safe to run in CI. The project layout, the `Source`
@@ -313,11 +320,14 @@ Planned in four phases; each is useful on its own:
    and nuclei, strictly limited to verified scope; LLM-assisted prioritisation, remediation guidance
    and validation that a fix worked (**partially shipped**: `vigil scan` does discovery, exposure and
    prioritisation today; remediation and validation are still to come).
-4. **Linux sensor** — a mini PC or Raspberry Pi on your network with deception (honeytokens, canaries),
-   detection of autonomous AI attack agents (research agents such as Stanford's ARTEMIS, offensive
-   frameworks such as HexStrike-AI or Villager) and automated response that a human approves.
+4. **Deception sensor** — a host on your network (a mini PC or Raspberry Pi) running honeypot decoys and
+   canary tokens, with heuristic detection of scanner/automated traffic, feeding CRITICAL findings into
+   the same alerts and staging a human-approved offender blocklist (**partially shipped**: `vigil sensor`
+   runs the honeypot, canaries and detection today). Still to come as **Phase 4b**: network sniffing
+   (Suricata/Zeek), optional inline blocking, and recognising specific autonomous AI attack frameworks
+   (research agents such as Stanford's ARTEMIS, offensive frameworks such as HexStrike-AI or Villager).
 
-Phase 4 is a plan, not code, and parts of Phase 3 (remediation, validation) are too. Vigil will never
+Phase 4b and parts of Phase 3 (remediation, validation) are still to come. Vigil will never
 "hack back": responses stay inside your own environment, and active checks only ever touch hosts you
 have proven you own. See [docs/architecture.md](docs/architecture.md) for the agent layout.
 
