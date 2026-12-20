@@ -1,8 +1,10 @@
-"""Deliver the report: always to stdout, optionally to a file and Telegram."""
+"""Deliver the report: always to stdout, optionally to a file, Telegram and email."""
 
 from __future__ import annotations
 
+import smtplib
 from datetime import datetime, timezone
+from email.message import EmailMessage
 from pathlib import Path
 
 import httpx
@@ -19,7 +21,7 @@ def deliver(text: str, cfg: NotifyConfig, has_news: bool) -> list[str]:
         name = datetime.now(timezone.utc).strftime("vigil-%Y%m%d-%H%M%S.md")
         (d / name).write_text(text)
         done.append(str(d / name))
-    # Only ping the phone when there is something new to look at.
+    # Push channels only fire when there is something new, so quiet days stay quiet.
     if has_news and cfg.telegram_bot_token and cfg.telegram_chat_id:
         r = httpx.post(
             f"https://api.telegram.org/bot{cfg.telegram_bot_token}/sendMessage",
@@ -28,4 +30,30 @@ def deliver(text: str, cfg: NotifyConfig, has_news: bool) -> list[str]:
         )
         r.raise_for_status()
         done.append("telegram")
+    if has_news and cfg.email_enabled:
+        _send_email(text, cfg)
+        done.append("email")
     return done
+
+
+def _subject(text: str) -> str:
+    """Use the report's first heading line as the subject."""
+    for line in text.splitlines():
+        line = line.strip().lstrip("# ").strip()
+        if line:
+            return line
+    return "Vigil report"
+
+
+def _send_email(text: str, cfg: NotifyConfig) -> None:
+    msg = EmailMessage()
+    msg["Subject"] = _subject(text)
+    msg["From"] = cfg.email_from
+    msg["To"] = ", ".join(cfg.email_recipients)
+    msg.set_content(text)
+    with smtplib.SMTP(cfg.smtp_host, cfg.smtp_port, timeout=30) as server:
+        if cfg.smtp_starttls:
+            server.starttls()
+        if cfg.smtp_user:
+            server.login(cfg.smtp_user, cfg.smtp_password)
+        server.send_message(msg, to_addrs=cfg.email_recipients)

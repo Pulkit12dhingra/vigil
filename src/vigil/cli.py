@@ -50,6 +50,15 @@ notify:
   report_dir: reports
   telegram_bot_token: ${TELEGRAM_BOT_TOKEN}
   telegram_chat_id: ${TELEGRAM_CHAT_ID}
+  # Email alerts (sent only when a run finds something new). Fill all three of
+  # smtp_host / email_from / email_to to enable. For Gmail: smtp.gmail.com:587
+  # with an App Password in SMTP_PASSWORD.
+  smtp_host: ""
+  smtp_port: 587
+  smtp_user: ${SMTP_USER}
+  smtp_password: ${SMTP_PASSWORD}
+  email_from: ""
+  email_to: ""
 """
 
 

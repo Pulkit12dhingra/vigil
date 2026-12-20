@@ -199,6 +199,10 @@ overrides where state is kept (default `.vigil`).
 | `notify.report_dir` | string | Directory to save each report as a Markdown file. Empty ⇒ stdout only. |
 | `notify.telegram_bot_token` | string | Telegram bot token; with the chat id, sends the report when there is news. |
 | `notify.telegram_chat_id` | string | Telegram chat id to send to. |
+| `notify.smtp_host` / `smtp_port` | string / int | SMTP server for email alerts (e.g. `smtp.gmail.com` / `587`). |
+| `notify.smtp_user` / `smtp_password` | string | SMTP login. For Gmail use a Google App Password. Use `${SMTP_USER}` / `${SMTP_PASSWORD}`. |
+| `notify.smtp_starttls` | bool | Use STARTTLS (default true). |
+| `notify.email_from` / `email_to` | string | Sender and recipient(s, comma-separated). Email is sent only on news, and only when host + from + to are all set. |
 | `state_dir` | string | Where to keep SQLite state. Overridden by `VIGIL_STATE_DIR`. |
 
 Any `${VAR}` value is read from the environment, so secrets stay out of the file.

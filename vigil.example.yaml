@@ -48,3 +48,12 @@ notify:
   # Telegram is pinged only when a run finds something new.
   telegram_bot_token: ${TELEGRAM_BOT_TOKEN}
   telegram_chat_id: ${TELEGRAM_CHAT_ID}
+  # Email alerts, also only on news. Enable by filling smtp_host + email_from +
+  # email_to. Gmail example: smtp_host smtp.gmail.com, smtp_port 587, smtp_user
+  # your address, smtp_password a Google App Password (needs 2-step verification).
+  smtp_host: ""
+  smtp_port: 587
+  smtp_user: ${SMTP_USER}
+  smtp_password: ${SMTP_PASSWORD}
+  email_from: ""
+  email_to: ""              # one address, or several separated by commas

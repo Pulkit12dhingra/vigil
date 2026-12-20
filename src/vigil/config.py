@@ -20,6 +20,22 @@ class NotifyConfig:
     telegram_bot_token: str = ""
     telegram_chat_id: str = ""
     report_dir: str = ""
+    # Email (SMTP). Active when smtp_host, email_from and email_to are all set.
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_starttls: bool = True
+    email_from: str = ""
+    email_to: str = ""        # one address, or several separated by commas
+
+    @property
+    def email_enabled(self) -> bool:
+        return bool(self.smtp_host and self.email_from and self.email_to)
+
+    @property
+    def email_recipients(self) -> list[str]:
+        return [a.strip() for a in self.email_to.split(",") if a.strip()]
 
 
 @dataclass
@@ -75,6 +91,13 @@ def load(path: str | Path) -> Config:
             telegram_bot_token=_env(notify.get("telegram_bot_token", "")),
             telegram_chat_id=_env(notify.get("telegram_chat_id", "")),
             report_dir=notify.get("report_dir", ""),
+            smtp_host=notify.get("smtp_host", ""),
+            smtp_port=int(notify.get("smtp_port", 587)),
+            smtp_user=_env(notify.get("smtp_user", "")),
+            smtp_password=_env(notify.get("smtp_password", "")),
+            smtp_starttls=bool(notify.get("smtp_starttls", True)),
+            email_from=notify.get("email_from", ""),
+            email_to=notify.get("email_to", ""),
         ),
         prioritize=PrioritizeConfig(
             # Enabled when a key is present, unless explicitly turned off.
