@@ -1,4 +1,10 @@
-# Vigil
+<div align="center">
+
+# 🛡️ Vigil
+
+### Know you're being targeted — *before* the attack.
+
+Open-source early warning for an attack surface you have **proven you own**.
 
 ![License](https://img.shields.io/badge/license-AGPL%203.0-blue.svg)
 ![Python](https://img.shields.io/badge/python-3.11%2B-blue.svg)
@@ -6,7 +12,13 @@
 ![Tests](https://img.shields.io/badge/tests-177%20passing-brightgreen.svg)
 ![Defensive only](https://img.shields.io/badge/scope-defensive%20only-informational.svg)
 
-**Open source early warning for your own attack surface: know you're being targeted before the attack.**
+**Passive by default** · **scope-verified ownership** · **tamper-evident audit log**
+
+[Why](#why) · [What it checks](#what-it-checks) · [Quickstart](#quickstart) · [Commands](#command-reference) · [Roadmap](#roadmap-and-editions)
+
+</div>
+
+---
 
 Vigil watches public data about the domains and software *you have proven you own*, and tells you when
 something changes that usually comes before an attack: a lookalike domain gets a TLS certificate, a
