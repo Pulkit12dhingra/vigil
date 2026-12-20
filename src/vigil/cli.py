@@ -20,6 +20,8 @@ app = typer.Typer(help="Vigil: early warning for an attack surface you have prov
                   no_args_is_help=True)
 scope_app = typer.Typer(help="Prove you own the domains before anything runs.")
 app.add_typer(scope_app, name="scope")
+sensor_app = typer.Typer(help="Deception sensor: decoy endpoints and canary tokens.")
+app.add_typer(sensor_app, name="sensor")
 
 ConfigOpt = typer.Option("vigil.yaml", "--config", "-c", envvar="VIGIL_CONFIG")
 
@@ -143,6 +145,79 @@ def scan(
     deliver(scan_markdown(c.organization, r), c.notify, has_news=bool(r.new))
     s.db.close()
     raise typer.Exit(0 if r.domains else 2)
+
+
+canary_app = typer.Typer(help="Mint and list canary tokens (honeytokens).")
+sensor_app.add_typer(canary_app, name="canary")
+
+
+@sensor_app.command("run")
+def sensor_run(
+    path: str = ConfigOpt,
+    host: str = typer.Option("127.0.0.1", help="Address to bind. Use 0.0.0.0 to expose it."),
+    port: int = typer.Option(8080, help="Port for the decoy server."),
+):
+    """Run the deception honeypot: decoy endpoints that record and classify who hits them.
+
+    Any interaction is reconnaissance or an attack (nothing legitimate links here).
+    Suspicious sources become `deception` findings and are added to a staged
+    blocklist; alerts fire on the normal notify channels. Vigil never blocks itself.
+    """
+    from .sensor.honeypot import run as run_honeypot
+    from .sensor.sink import SensorSink
+    from .state import State
+
+    c, s = _load(path)
+    s.db.close()                     # the sensor needs a thread-safe connection
+    s = State(c.state_dir, threadsafe=True)
+    sink = SensorSink(s, c, c.state_dir)
+    typer.echo(f"Vigil sensor listening on {host}:{port} (decoys only). Ctrl-C to stop.")
+    if host == "0.0.0.0":
+        typer.echo("⚠️  Exposed on all interfaces: only do this on a host meant to be a sensor.")
+    try:
+        run_honeypot(host, port, sink)
+    except KeyboardInterrupt:
+        typer.echo("\nStopped.")
+
+
+@sensor_app.command("blocklist")
+def sensor_blocklist(path: str = ConfigOpt):
+    """Print the staged blocklist of offender IPs (for you to apply at your firewall/CDN)."""
+    c, _ = _load(path)
+    bl = c.state_dir / "blocklist.txt"
+    if bl.exists() and bl.read_text().strip():
+        typer.echo(bl.read_text().rstrip())
+    else:
+        typer.echo("No offenders recorded yet.")
+
+
+@canary_app.command("mint")
+def canary_mint(label: str, path: str = ConfigOpt):
+    """Mint a canary token to plant somewhere only an intruder would look."""
+    from .sensor.canary import CanaryStore
+
+    c, _ = _load(path)
+    rec = CanaryStore(c.state_dir / "canaries.json").mint(label)
+    typer.echo(f"Canary '{label}' minted.")
+    typer.echo(f"  token: {rec['token']}")
+    typer.echo(f"  plant one of these where an intruder would find it:")
+    typer.echo(f"    URL path served by the sensor: {rec['url_path']}")
+    typer.echo(f"    or the raw token string in a file/config/document")
+    typer.echo("If it is ever used, you get a CRITICAL 'canary triggered' alert.")
+
+
+@canary_app.command("list")
+def canary_list(path: str = ConfigOpt):
+    """List minted canary tokens."""
+    from .sensor.canary import CanaryStore
+
+    c, _ = _load(path)
+    rows = CanaryStore(c.state_dir / "canaries.json").all()
+    if not rows:
+        typer.echo("No canaries minted yet.")
+        return
+    for r in rows:
+        typer.echo(f"{r.get('created_at', '?')}  {r.get('label', '?'):20} /canary/{r.get('id')}")
 
 
 @app.command()

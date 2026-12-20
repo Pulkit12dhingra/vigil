@@ -34,9 +34,11 @@ def _now() -> str:
 
 
 class State:
-    def __init__(self, state_dir: Path):
+    def __init__(self, state_dir: Path, threadsafe: bool = False):
         state_dir.mkdir(parents=True, exist_ok=True)
-        self.db = sqlite3.connect(state_dir / "vigil.db")
+        # threadsafe=True lets the long-running sensor write from HTTP request
+        # threads; the SensorSink serialises those writes behind its own lock.
+        self.db = sqlite3.connect(state_dir / "vigil.db", check_same_thread=not threadsafe)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
 

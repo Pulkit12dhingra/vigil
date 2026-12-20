@@ -133,6 +133,31 @@ nuclei downloads its templates under `$HOME`; in Docker, mount a volume at `/hom
 
 Set `ANTHROPIC_API_KEY` (see [`.env.example`](.env.example)) to enable prioritisation.
 
+### Phase 4: deception sensor
+
+`vigil sensor` runs a small HTTP **decoy server** (a honeypot) that you expose on a host, VM or
+Raspberry Pi. Everything it serves is bait: endpoints and files no legitimate user or crawler should
+ever touch, seeded with **canary tokens** — unique, unguessable strings planted in a fake credentials
+file, a decoy config or a URL like `/canary/<token>`. Because nothing real points at any of it, an
+interaction is already a strong signal: someone is poking where they shouldn't be.
+
+Each request becomes a `HitEvent`, which the detector classifies into a `Verdict` (how suspicious, how
+confidently, with labels like a scanner fingerprint or a burst rate). A canary token seen in a path,
+header or body is matched to its id and tags the hit as a confirmed canary trip. Suspicious hits are
+emitted as **CRITICAL `deception` findings** into the *same* report and alert pipeline as the passive
+sources, so a trip reaches you through the Markdown report, Telegram and email exactly like a KEV or
+lookalike-domain finding — no separate console to watch.
+
+Response is **human-approved, never automatic**. The sensor produces an offender blocklist (the IPs
+that touched the decoys) and alerts you; it **never auto-blocks, retaliates or "hacks back"**. You
+decide what, if anything, to do with the list in your own network.
+
+This is early and deliberately narrow: a decoy only helps against an attacker who actually interacts
+with it, so it catches lateral movement, credential-hunting and reconnaissance, not an attack that
+never reaches the sensor. It is one more early-warning signal, not a shield — Vigil makes no claim to
+block or prevent attacks, and offers no guarantee of complete protection. Network sniffing
+(Suricata/Zeek) and any inline blocking are **deferred to Phase 4b** and not part of this slice.
+
 ## Example report
 
 `vigil watch` prints Markdown to the terminal, writes a copy under `reports/` if `report_dir` is set,
@@ -175,6 +200,7 @@ Telegram is left alone so you are only pinged when there is something to look at
 | `vigil watch --every N` | Same, then repeat every `N` hours (used by the Docker image, default 24). |
 | `vigil scan` | Phase 3: discover subdomains in scope (subfinder, passive), assess exposure if `active_scan` is on (nuclei, active), and prioritise the findings. |
 | `vigil scan --active` | Same, but turn active exposure scanning on for this one run; only in-scope hosts are probed. |
+| `vigil sensor` | Phase 4: run the HTTP decoy server (honeypot + canary tokens); suspicious hits become CRITICAL `deception` findings in the normal report/alert pipeline. Never blocks on its own. |
 | `vigil audit` | Verify the hash-chained audit log has not been edited. |
 
 Global options: `--config / -c PATH` (or `VIGIL_CONFIG`) points at the config file; `VIGIL_STATE_DIR`

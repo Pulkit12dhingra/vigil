@@ -20,6 +20,10 @@ SQLite file.
 | Tooling | `tooling.py` | Runs subfinder/nuclei as external subprocesses (`have()` checks PATH; `run_jsonl()` parses their JSONL). A missing binary disables only its own step; Vigil never fails for it. |
 | Report | `report.py` | Renders a watch run or a scan run as Markdown. |
 | Notify | `notify.py` | Prints the report, writes it to `report_dir`, and sends Telegram only when there is something new. |
+| Sensor events (Phase 4) | `sensor/events.py` | `HitEvent` (one interaction with a decoy; all fields attacker-controlled, treated as data) and `Verdict` (the detector's reading: suspicious, confidence, labels, severity name). |
+| Honeypot (Phase 4) | `sensor/honeypot.py` | The HTTP decoy server (the **sink**). Turns each request into a `HitEvent`, runs `CanaryStore.match()` over its path/query/body to tag canary trips (`kind="canary"`, `canary_id`), and hands the event to the detector. |
+| Detect (Phase 4) | `sensor/detect.py` | `classify()` reads a `HitEvent` plus recent history from that IP and returns a `Verdict`; a confident verdict becomes a CRITICAL `deception` Finding for the normal pipeline. |
+| Canary (Phase 4) | `sensor/canary.py` | `CanaryStore`: mints canary tokens (`secrets.token_urlsafe`), persists them to a JSON registry (survives restarts), and `match()`es a known token embedded in a request path or body. Robust to a missing/corrupt file. |
 
 ## Data flow
 
@@ -84,6 +88,37 @@ SQLite file.
 - **Prioritisation sends only finding text** (titles, severities, details) to the API — no credentials,
   nothing identifying the user — and is skipped cleanly if no key is set or the call fails.
 
+## Deception sensor data flow (Phase 4)
+
+`vigil sensor` exposes a decoy HTTP server on a host you control. Nothing legitimate points at it, so
+any interaction is already suspicious; the sensor's job is to classify it and feed it into the same
+report/notify pipeline the passive sources use. It never blocks or retaliates — response is a
+human-approved offender blocklist plus alerts.
+
+```
+ attacker request ──► Honeypot (sink)
+                          │  build HitEvent (ip, method, path, headers, body preview)
+                          │
+                          ├──► CanaryStore.match(path / query / body)
+                          │        └─ token found ──► kind="canary", canary_id=<id>
+                          ▼
+                     detect.classify(HitEvent, recent history from IP) ──► Verdict
+                          │  (suspicious?, confidence, labels, severity_name)
+                          ▼
+                     CRITICAL "deception" Finding ──► State.record ──► new findings only
+                          │
+                          ▼
+                     Report (Markdown) ──► Notify (stdout · reports/*.md · Telegram · email)
+                          │
+                          └──► offender blocklist (IPs) + alert ──► human decides (no auto-block)
+```
+
+- **Canary tokens** are planted outside the sensor (fake creds, config, docs) and refer back to
+  `/canary/<token>`; a hit anywhere that contains a known token is matched to its id.
+- **The sink never trusts input**: every `HitEvent` field is attacker-controlled data, never executed.
+- **Response is staged, not taken**: the sensor emits the alert and the offender list; blocking,
+  isolating or rotating is left to a human, inside their own network.
+
 ## Adding a source
 
 1. Create `src/vigil/sources/<name>.py` with a class that implements the `Source` protocol: a short
@@ -116,6 +151,10 @@ agents now exist as the steps of `vigil scan`; the rest are still plans.
 | Prioritization | 3 | Ranks exposures by exploitability (KEV, EPSS) and business context | Yes | Done (`prioritize.py`) |
 | Remediation | 3 | Explains fixes in plain language, drafts tickets/config changes | Yes | Planned |
 | Validation | 3 | Re-tests after a fix to confirm it closed the exposure | Partly (interpreting results) | Planned |
-| Deception | 4 | Plants and watches honeytokens and canaries on the sensor | No | Planned |
-| Detection | 4 | Spots attack patterns on the Linux sensor, including autonomous AI attack agents (machine-speed, systematic tool use) | Partly (classification) | Planned |
-| Response | 4 | Proposes containment inside your own network (block, isolate, rotate); runs only after human approval; never hacks back | Yes (proposal), deterministic execution | Planned |
+| Deception | 4 | Plants and watches honeytokens and canaries on the sensor | No | Partial (sensor slice: `sensor/canary.py`, `honeypot.py`) |
+| Detection | 4 | Spots attack patterns on the Linux sensor, including autonomous AI attack agents (machine-speed, systematic tool use) | Partly (classification) | Partial (sensor slice: `sensor/detect.py` classifies decoy hits) |
+| Response | 4 | Proposes containment inside your own network (block, isolate, rotate); runs only after human approval; never hacks back | Yes (proposal), deterministic execution | Partial (sensor slice: emits an offender blocklist + alerts; never auto-blocks) |
+
+Phase **4b** — network intrusion detection by sniffing traffic (Suricata/Zeek) and any inline/active
+blocking — is **Planned** and out of scope for the current sensor slice, which only observes attackers
+that interact with the decoy server.
