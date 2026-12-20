@@ -80,17 +80,16 @@ class SensorSink:
     def _finding(self, event: HitEvent, verdict) -> Finding:
         day = datetime.now(timezone.utc).date().isoformat()
         sev = Severity[verdict.severity_name()]
-        what = "A planted canary token was triggered" if event.kind == "canary" \
-            else "Someone interacted with your decoy endpoints"
+        # verdict.reason already names the decoy, the source IP and any tool seen,
+        # so the detail only adds what it doesn't say.
         detail = (
-            f"{what} from {event.ip}. {verdict.reason} "
-            f"Example: {event.method} {event.path} "
-            f"(user-agent: {event.user_agent or 'none'}). "
+            f"{verdict.reason} "
+            f"User-agent: {event.user_agent or 'none'}. "
             f"Signals: {', '.join(verdict.labels) or 'n/a'} "
             f"(confidence {verdict.confidence:.0%}). "
             "Nothing legitimate reaches these decoys, so this is reconnaissance or an "
-            "attack in progress. Review the source, and if it is hostile add it to your "
-            "firewall/CDN blocklist (see the staged list). Vigil does not block on its own."
+            "attack in progress. If the source is hostile, add it to your firewall or CDN "
+            "blocklist (staged in `vigil sensor blocklist`). Vigil never blocks on its own."
         )
         return Finding(
             source="deception",

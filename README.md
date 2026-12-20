@@ -21,6 +21,11 @@ Open-source early warning for an attack surface you have **proven you own**.
 
 ---
 
+<p align="center">
+  <img src="docs/demo.gif" alt="Vigil demo: mint a canary token, an attacker uses it with sqlmap, the sensor raises an alert and stages the IP for your approval" width="860">
+</p>
+<p align="center"><sub>Real output, recorded with <a href="docs/demo/demo.tape">vhs</a>: a canary is minted, an attacker hits it, Vigil alerts and stages the IP for you to approve.</sub></p>
+
 Vigil watches public data about the domains and software *you have proven you own*, and tells you when
 something changes that usually comes before an attack: a lookalike domain gets a TLS certificate, a
 product you run lands in CISA's list of actively exploited vulnerabilities, or accounts on your domain
