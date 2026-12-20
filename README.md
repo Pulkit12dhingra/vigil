@@ -12,7 +12,6 @@ Open-source early warning for an attack surface you have **proven you own**.
 ![Status](https://img.shields.io/badge/status-v0.1%20early-ffb020?style=flat-square&labelColor=16191e)
 ![Tests](https://img.shields.io/badge/tests-177%20passing-2ea043?style=flat-square&labelColor=16191e)
 ![Scope](https://img.shields.io/badge/scope-defensive%20only-ffb020?style=flat-square&labelColor=16191e)
-[![Stars](https://img.shields.io/github/stars/buildwithsabba/vigil?style=flat-square&labelColor=16191e&color=30363d)](https://github.com/buildwithsabba/vigil/stargazers)
 
 **Passive by default** · **scope-verified ownership** · **tamper-evident audit log**
 
