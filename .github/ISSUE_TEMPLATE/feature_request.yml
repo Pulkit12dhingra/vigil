@@ -1,0 +1,37 @@
+name: Feature request
+description: Suggest an improvement to Vigil.
+title: "[feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Vigil is defensive and scope-gated: every feature acts only on assets the user has proven they own,
+        and nothing attacks or "hacks back". See [ACCEPTABLE_USE.md](https://github.com/buildwithsabba/vigil/blob/main/ACCEPTABLE_USE.md).
+        Proposing a **new data source**? Use the "New early-warning source" template instead.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What are you trying to do, and what gets in the way today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: What should Vigil do? Commands, config options or output you have in mind.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+  - type: checkboxes
+    id: boundaries
+    attributes:
+      label: Boundaries
+      options:
+        - label: This stays defensive and only acts on scope-verified assets.
+          required: true
+        - label: I'm willing to open a pull request for this.

@@ -1,0 +1,85 @@
+name: New early-warning source
+description: Propose a new passive source that warns about an in-scope asset.
+title: "[source] "
+labels: ["new-source"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Sources implement the `Source` protocol in `src/vigil/sources/` and must stay **passive**:
+        they read public or third-party data and never send traffic to the organisation's systems.
+        Every finding must map to a verified domain in scope or a declared `vendor:product`.
+        See [docs/architecture.md](https://github.com/buildwithsabba/vigil/blob/main/docs/architecture.md#adding-a-source).
+  - type: input
+    id: name
+    attributes:
+      label: Proposed source name
+      placeholder: "e.g. typosquat-whois"
+    validations:
+      required: true
+  - type: textarea
+    id: data-source
+    attributes:
+      label: Data source
+      description: Which service, feed or dataset? Link to its API docs and terms of use, and note rate limits.
+    validations:
+      required: true
+  - type: textarea
+    id: signal
+    attributes:
+      label: Early-warning signal
+      description: What change does it detect, and why does it usually come before an attack?
+    validations:
+      required: true
+  - type: dropdown
+    id: passive
+    attributes:
+      label: Is it passive?
+      description: Passive means Vigil only queries the data provider and never contacts the organisation's own hosts.
+      options:
+        - Yes, it only reads third-party / public data
+        - No, it would contact the organisation's hosts (explain below)
+        - Not sure
+    validations:
+      required: true
+  - type: dropdown
+    id: api-key
+    attributes:
+      label: Does it need an API key?
+      options:
+        - No key needed
+        - Free key
+        - Paid key
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: scope-mapping
+    attributes:
+      label: How do findings map to an in-scope asset?
+      description: |
+        How is each finding's `asset` tied to a verified domain (or subdomain) or a declared `vendor:product`?
+        How are results outside scope filtered out?
+    validations:
+      required: true
+  - type: textarea
+    id: severity
+    attributes:
+      label: Severity and deduplication
+      description: Suggested severity levels and how repeat findings are deduplicated across runs.
+  - type: textarea
+    id: example
+    attributes:
+      label: Example data
+      description: A sample response from the provider (redacted), if you have one.
+      render: json
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: Checklist
+      options:
+        - label: The source is independently written (clean-room rule in CONTRIBUTING.md).
+          required: true
+        - label: Its terms of use allow this kind of automated querying.
+          required: true
+        - label: I'm willing to implement it with tests (HTTP mocked with respx).

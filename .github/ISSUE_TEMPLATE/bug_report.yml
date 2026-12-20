@@ -1,0 +1,74 @@
+name: Bug report
+description: Something in Vigil doesn't work as documented.
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug.
+        **Security problems** (scope-verification bypass, undetected audit-log tampering, secret leaks)
+        must not be reported here: follow [SECURITY.md](https://github.com/buildwithsabba/vigil/blob/main/SECURITY.md).
+        Please remove API keys, tokens and anything identifying other people from logs before pasting.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What did you see, and what did you expect to see instead?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Commands you ran and a minimal `vigil.yaml` (redact domains and secrets if needed).
+      placeholder: |
+        1. vigil init
+        2. vigil scope verify
+        3. vigil watch
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Output or logs
+      description: Relevant output, with secrets removed.
+      render: shell
+  - type: input
+    id: version
+    attributes:
+      label: Vigil version or commit
+      placeholder: "0.1.0 / abc1234"
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How do you run Vigil?
+      options:
+        - pip / uv (local install)
+        - Docker image
+        - docker compose
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: OS and Python version
+      placeholder: "Ubuntu 24.04, Python 3.12"
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      multiple: true
+      options:
+        - Scope verification
+        - Passive sources (ct-lookalike, kev-exposure, breach-exposure)
+        - vigil scan (discovery / exposure / prioritisation)
+        - Deception sensor
+        - Reports and notifications
+        - Audit log
+        - Docker image
+        - Docs
+        - Other
