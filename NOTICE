@@ -1,0 +1,10 @@
+Vigil
+Copyright 2026 Vigil contributors
+
+This product is licensed under the Apache License, Version 2.0
+(see the LICENSE file).
+
+Vigil queries public data services at run time (crt.sh, CISA Known
+Exploited Vulnerabilities catalog, FIRST EPSS, Have I Been Pwned). No data
+or code from those services is redistributed with this software; their own
+terms of use apply to your use of them.

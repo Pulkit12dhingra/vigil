@@ -1,0 +1,34 @@
+# Vigil configuration. `vigil init` writes the same file as vigil.yaml.
+# Secrets use ${VAR} and are read from the environment (or .env with Docker).
+
+# Name shown in reports.
+organization: my-company
+
+# Domains you own. Nothing runs against a domain until you prove control of it
+# with `vigil scope show` + `vigil scope verify` (DNS TXT or .well-known file).
+domains:
+  - example.com
+
+# Software you run, matched against CISA KEV (actively exploited CVEs)
+# and ranked with FIRST EPSS. Use vendor/product names as they appear in KEV.
+products:
+  - {vendor: microsoft, product: exchange server}
+  - {vendor: fortinet, product: fortios}
+
+# Brand words for lookalike domains; default = domain names
+# (e.g. "example" for example.com).
+keywords: []
+
+# EPSS score (0..1, probability of exploitation in the next 30 days) used by
+# kev-exposure to decide which matches are urgent.
+epss_threshold: 0.1
+
+# Have I Been Pwned key for breach-exposure. Empty = source skipped.
+hibp_api_key: ${HIBP_API_KEY}
+
+notify:
+  # Markdown reports are written here (relative to the working dir; /data in Docker).
+  report_dir: reports
+  # Telegram is pinged only when a run finds something new.
+  telegram_bot_token: ${TELEGRAM_BOT_TOKEN}
+  telegram_chat_id: ${TELEGRAM_CHAT_ID}

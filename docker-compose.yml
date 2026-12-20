@@ -1,0 +1,12 @@
+services:
+  vigil:
+    build: .
+    image: vigil:dev
+    container_name: vigil
+    # Default command: run every source once a day (see Dockerfile CMD).
+    volumes:
+      - ./data:/data          # vigil.yaml, .vigil/ state, reports/
+    env_file:
+      - path: .env            # HIBP_API_KEY, TELEGRAM_* (optional)
+        required: false
+    restart: unless-stopped
