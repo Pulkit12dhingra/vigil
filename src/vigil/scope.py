@@ -88,6 +88,21 @@ class ScopeGuard:
             self.state.audit("scope.blocked", domain)
             raise ScopeError(f"{domain} is not a verified domain; run `vigil scope verify`")
 
+    def in_scope(self, host: str) -> bool:
+        """True when `host` is a verified domain or a subdomain of one.
+
+        Owning a domain implies control of its subdomains, so active checks on
+        `api.example.com` are authorised by proof of control of `example.com`.
+        """
+        h = host.strip().lower().rstrip(".")
+        return any(h == d or h.endswith("." + d) for d in self.verified())
+
+    def assert_in_scope(self, host: str) -> None:
+        """Hard gate before sending ANY traffic to a host. Raises if out of scope."""
+        if not self.in_scope(host):
+            self.state.audit("scope.blocked", host, {"reason": "active-scan target out of scope"})
+            raise ScopeError(f"{host} is not inside your verified scope; refusing to scan it")
+
     # --- helpers -----------------------------------------------------------
     def _declared(self, domain: str) -> None:
         if domain not in self.domains:

@@ -23,6 +23,9 @@ CREATE TABLE IF NOT EXISTS audit (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     ts TEXT, action TEXT, target TEXT, data TEXT, prev_hash TEXT, hash TEXT
 );
+CREATE TABLE IF NOT EXISTS assets (
+    host TEXT PRIMARY KEY, domain TEXT, source TEXT, first_seen TEXT, last_seen TEXT
+);
 """
 
 
@@ -58,6 +61,27 @@ class State:
             new.append(f)
         self.db.commit()
         return new
+
+    # --- assets (discovered hosts) ---------------------------------------
+    def record_assets(self, items: list[tuple[str, str, str]]) -> list[str]:
+        """Store (host, domain, source) rows; return hosts never seen before."""
+        new = []
+        for host, domain, source in items:
+            row = self.db.execute("SELECT 1 FROM assets WHERE host=?", (host,)).fetchone()
+            if row:
+                self.db.execute("UPDATE assets SET last_seen=? WHERE host=?", (_now(), host))
+                continue
+            self.db.execute(
+                "INSERT INTO assets(host, domain, source, first_seen, last_seen) VALUES (?,?,?,?,?)",
+                (host, domain, source, _now(), _now()),
+            )
+            new.append(host)
+        self.db.commit()
+        return new
+
+    def known_assets(self) -> list[str]:
+        rows = self.db.execute("SELECT host FROM assets ORDER BY host").fetchall()
+        return [r["host"] for r in rows]
 
     # --- scope ------------------------------------------------------------
     def scope_row(self, domain: str) -> sqlite3.Row | None:

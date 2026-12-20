@@ -38,3 +38,48 @@ def markdown(org: str, r: RunResult) -> str:
     for name, err in r.errors.items():
         lines.append(f"_⚠️ {name} failed: {err}_")
     return "\n".join(lines).rstrip() + "\n"
+
+
+def scan_markdown(org: str, r) -> str:
+    """Report for a Phase 3 `vigil scan` (discovery + exposure + prioritisation)."""
+    day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    lines = [f"# Vigil scan · {org} · {day}", ""]
+    if not r.domains:
+        return "\n".join(lines + [
+            "No verified domains, so nothing was scanned.",
+            "Run `vigil scope show` and verify a domain first."]) + "\n"
+
+    lines.append(f"Scope: {len(r.domains)} domain(s), {len(r.targets)} target host(s). "
+                 f"Active scan: {'on' if r.active else 'off'}.")
+    if r.new_assets:
+        lines.append(f"New hosts discovered: {', '.join(r.new_assets)}")
+
+    # The LLM's few-that-matter picture goes first, when available.
+    if r.priority and r.priority.ranked:
+        lines += ["", "## What matters most", ""]
+        if r.priority.summary:
+            lines += [r.priority.summary, ""]
+        for i, p in enumerate(r.priority.ranked, 1):
+            f = p.finding
+            lines.append(f"{i}. {ICON[f.severity]} **{f.title}** ({f.severity.label})")
+            if p.rationale:
+                lines.append(f"   {p.rationale}")
+        lines.append("")
+
+    if not r.new:
+        lines += ["", "No new findings since the last scan. ✅"]
+    else:
+        lines += ["", f"## {len(r.new)} new finding(s)", ""]
+        for f in r.new:
+            lines.append(f"{ICON[f.severity]} **{f.title}**  ({f.severity.label}, {f.source})")
+            if f.detail:
+                lines.append(f"   {f.detail}")
+            if f.url:
+                lines.append(f"   {f.url}")
+            lines.append("")
+
+    for note in r.notes:
+        lines.append(f"_{note}_")
+    for name, err in r.errors.items():
+        lines.append(f"_⚠️ {name} failed: {err}_")
+    return "\n".join(lines).rstrip() + "\n"

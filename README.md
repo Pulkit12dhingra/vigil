@@ -9,9 +9,11 @@ show up in a new data breach. It runs on a laptop, a small server or in Docker, 
 local SQLite file, and sends a Markdown report (and optionally a Telegram message) when there is
 something new.
 
-> **Status: v0.1, passive only.** Vigil reads public data sources. It does not scan, probe or send
-> traffic to your systems or anyone else's. It is early software: expect rough edges and false
-> positives, and treat its output as a prompt to look, not as a verdict.
+> **Status: v0.1, passive by default.** Out of the box Vigil only reads public data sources — it does
+> not scan, probe or send traffic to anything. Phase 3 adds an opt-in active mode (`vigil scan
+> --active`) that probes *only hosts you have proven you own*; it stays off unless you turn it on. It is
+> early software: expect rough edges and false positives, and treat its output as a prompt to look, not
+> as a verdict.
 
 ## Contents
 
@@ -97,6 +99,40 @@ findings, verified scope, audit log) and `reports/`. The container runs as the u
 `vigil` (uid 10001); on a Linux host, make `./data` writable for it (`sudo chown 10001 data`) or add
 `--user "$(id -u):$(id -g)"`.
 
+### Phase 3: active scanning and prioritisation
+
+`vigil scan` is the Phase 3 command. It works in three steps, each one still gated by verified scope:
+
+1. **Discovery (passive).** It uses [subfinder](https://github.com/projectdiscovery/subfinder) to find
+   subdomains of your verified domains from public OSINT. This sends no traffic to your hosts. Newly
+   seen subdomains are reported as low-severity "new asset" findings so you notice surface you forgot.
+2. **Exposure (active, opt-in).** If active scanning is on, it uses
+   [nuclei](https://github.com/projectdiscovery/nuclei) to probe the in-scope hosts for known exposures.
+   This **does** send traffic. Every target is re-checked against your verified scope *immediately
+   before any request is made* (a hard gate in `scan.py`), so nuclei only ever touches hosts you have
+   proven you own. It runs with `-no-interactsh`, so it makes no callbacks to a third-party
+   interaction server and stays self-contained.
+3. **Prioritisation (LLM, optional).** If an Anthropic API key is set, the handful of findings are
+   ranked by an LLM so the one that matters surfaces first. Only the findings Vigil already holds
+   (titles, severities, details) are sent — no credentials, nothing identifying you. With no key, or on
+   any API error, it falls back to a plain severity sort.
+
+```bash
+vigil scan              # discovery + prioritisation; exposure only if active_scan: true
+vigil scan --active     # turn nuclei on for this one run, whatever the config says
+```
+
+Active scanning is **off** unless you set `active_scan: true` in `vigil.yaml` or pass `--active`.
+
+Both tools are external binaries (MIT, from ProjectDiscovery). They are **bundled in the Docker image**,
+so `vigil scan` works there out of the box. Locally, install them yourself — `go install
+github.com/projectdiscovery/subfinder/v2/cmd/subfinder@latest` and `.../nuclei/v3/cmd/nuclei@latest`,
+or grab a binary from the [ProjectDiscovery releases](https://github.com/projectdiscovery/nuclei/releases).
+If a binary is missing, Vigil skips that step with a message and never fails. On the first active scan
+nuclei downloads its templates under `$HOME`; in Docker, mount a volume at `/home/vigil` to keep them.
+
+Set `ANTHROPIC_API_KEY` (see [`.env.example`](.env.example)) to enable prioritisation.
+
 ## Example report
 
 `vigil watch` prints Markdown to the terminal, writes a copy under `reports/` if `report_dir` is set,
@@ -137,6 +173,8 @@ Telegram is left alone so you are only pinged when there is something to look at
 | `vigil sources` | List the available early-warning sources. |
 | `vigil watch` | Run every enabled source over the verified scope and report what is new. |
 | `vigil watch --every N` | Same, then repeat every `N` hours (used by the Docker image, default 24). |
+| `vigil scan` | Phase 3: discover subdomains in scope (subfinder, passive), assess exposure if `active_scan` is on (nuclei, active), and prioritise the findings. |
+| `vigil scan --active` | Same, but turn active exposure scanning on for this one run; only in-scope hosts are probed. |
 | `vigil audit` | Verify the hash-chained audit log has not been edited. |
 
 Global options: `--config / -c PATH` (or `VIGIL_CONFIG`) points at the config file; `VIGIL_STATE_DIR`
@@ -154,6 +192,10 @@ overrides where state is kept (default `.vigil`).
 | `keywords` | list | Brand words used to find lookalike domains. Defaults to the first label of each domain. |
 | `epss_threshold` | float 0–1 | Every KEV match is at least HIGH; one whose EPSS is at or above this is raised to CRITICAL. |
 | `hibp_api_key` | string | Have I Been Pwned key for `breach-exposure`. Empty ⇒ source skipped. Use `${HIBP_API_KEY}`. |
+| `active_scan` | bool | Phase 3: allow `vigil scan` to run nuclei (active, sends traffic) against in-scope hosts. Default `false`; `vigil scan --active` overrides it for one run. |
+| `prioritize.api_key` | string | Anthropic key for LLM prioritisation of scan findings. Use `${ANTHROPIC_API_KEY}`. Present ⇒ enabled; empty ⇒ severity sort. |
+| `prioritize.model` | string | Claude model id. Default `claude-sonnet-5-5`; `claude-haiku-5-5` is cheaper, `claude-opus-5-5` strongest. |
+| `prioritize.top_n` | int | How many findings the model is asked to rank. Default `5`. |
 | `notify.report_dir` | string | Directory to save each report as a Markdown file. Empty ⇒ stdout only. |
 | `notify.telegram_bot_token` | string | Telegram bot token; with the chat id, sends the report when there is news. |
 | `notify.telegram_chat_id` | string | Telegram chat id to send to. |
@@ -236,16 +278,18 @@ Planned in four phases; each is useful on its own:
 
 1. **Scope verification** — prove ownership before anything runs (done).
 2. **Passive early warning** — certificate transparency, KEV/EPSS, breach data, reports and alerts
-   (**this release**).
+   (done).
 3. **Discovery and exposure assessment** — asset discovery and safe checks with tools like subfinder
    and nuclei, strictly limited to verified scope; LLM-assisted prioritisation, remediation guidance
-   and validation that a fix worked.
+   and validation that a fix worked (**partially shipped**: `vigil scan` does discovery, exposure and
+   prioritisation today; remediation and validation are still to come).
 4. **Linux sensor** — a mini PC or Raspberry Pi on your network with deception (honeytokens, canaries),
    detection of autonomous AI attack agents (research agents such as Stanford's ARTEMIS, offensive
    frameworks such as HexStrike-AI or Villager) and automated response that a human approves.
 
-Phases 3 and 4 are plans, not code. Vigil will never "hack back": responses stay inside your own
-environment. See [docs/architecture.md](docs/architecture.md) for the planned agent layout.
+Phase 4 is a plan, not code, and parts of Phase 3 (remediation, validation) are too. Vigil will never
+"hack back": responses stay inside your own environment, and active checks only ever touch hosts you
+have proven you own. See [docs/architecture.md](docs/architecture.md) for the agent layout.
 
 The intended shape is **open core**: this Community edition (everything in this repo, Apache-2.0) stays
 free and self-hostable, and a later Sensor/Pro edition packages the phase-4 appliance with managed

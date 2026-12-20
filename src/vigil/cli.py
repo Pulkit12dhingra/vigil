@@ -35,6 +35,17 @@ keywords: []            # brand words for lookalike domains; default = domain na
 # Every KEV match is at least HIGH; one with EPSS >= this is raised to CRITICAL.
 epss_threshold: 0.1
 hibp_api_key: ${HIBP_API_KEY}
+
+# Phase 3: active exposure scanning with nuclei. Off by default; when true,
+# `vigil scan` probes your in-scope hosts. `vigil scan --active` turns it on once.
+active_scan: false
+
+# Phase 3: LLM-assisted prioritisation. Enabled automatically when a key is set.
+prioritize:
+  api_key: ${ANTHROPIC_API_KEY}
+  model: claude-sonnet-5-5   # or claude-haiku-5-5 (cheaper), claude-opus-5-5 (strongest)
+  top_n: 5
+
 notify:
   report_dir: reports
   telegram_bot_token: ${TELEGRAM_BOT_TOKEN}
@@ -102,6 +113,27 @@ def watch(
         if every <= 0:
             raise typer.Exit(0 if r.domains else 2)
         time.sleep(every * 3600)
+
+
+@app.command()
+def scan(
+    path: str = ConfigOpt,
+    active: bool = typer.Option(
+        False, "--active",
+        help="Turn on active exposure scanning (nuclei) for this run, even if "
+             "active_scan is off in the config. Only in-scope hosts are probed."),
+):
+    """Phase 3: discover subdomains in scope, assess exposure, and prioritise."""
+    from .report import scan_markdown
+    from .scan import scan as run_scan
+
+    c, s = _load(path)
+    if active:
+        c.active_scan = True
+    r = run_scan(c, s)
+    deliver(scan_markdown(c.organization, r), c.notify, has_news=bool(r.new))
+    s.db.close()
+    raise typer.Exit(0 if r.domains else 2)
 
 
 @app.command()

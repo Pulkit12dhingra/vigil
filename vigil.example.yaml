@@ -27,6 +27,21 @@ epss_threshold: 0.1
 # Have I Been Pwned key for breach-exposure. Empty = source skipped.
 hibp_api_key: ${HIBP_API_KEY}
 
+# Phase 3: active exposure scanning with nuclei. Off by default; when true,
+# `vigil scan` sends probe traffic to your in-scope hosts to assess exposure.
+# Every target is re-checked against verified scope immediately before any
+# traffic is sent. `vigil scan --active` turns it on for a single run.
+active_scan: false
+
+# Phase 3: LLM-assisted prioritisation of scan findings. Enabled automatically
+# when a key is present; with no key (or on any API error) it falls back to a
+# plain severity sort. Only the findings Vigil already holds (titles, severities,
+# details) are sent to the API — no credentials and nothing identifying you.
+prioritize:
+  api_key: ${ANTHROPIC_API_KEY}
+  model: claude-sonnet-5-5   # or claude-haiku-5-5 (cheaper), claude-opus-5-5 (strongest)
+  top_n: 5                   # how many findings the model is asked to rank
+
 notify:
   # Markdown reports are written here (relative to the working dir; /data in Docker).
   report_dir: reports

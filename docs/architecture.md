@@ -13,7 +13,12 @@ SQLite file.
 | Source protocol | `sources/base.py` | `name`, `description`, `enabled(ctx)`, `collect(ctx) -> list[Finding]`. `Context` carries the config, the verified domains and a shared HTTP client. |
 | Sources | `sources/ct.py`, `kev.py`, `breach.py` | The passive early-warning feeds. |
 | Runner | `runner.py` | Refreshes scope, runs each enabled source with error isolation, drops out-of-scope findings, records them, returns the new ones sorted by severity. |
-| Report | `report.py` | Renders the run as Markdown. |
+| Scan (Phase 3) | `scan.py` | Orchestrates `vigil scan`: discovery → exposure (if `active_scan`) → prioritisation. Re-checks every target against scope before any active traffic, filters findings to scope, records them. |
+| Discovery (Phase 3) | `sources/discovery.py` | **Passive.** Runs subfinder to enumerate subdomains of verified domains from public OSINT. New in-scope hosts become low-severity "new asset" findings. |
+| Exposure (Phase 3) | `sources/exposure.py` | **Active.** Runs nuclei (with `-no-interactsh`) against in-scope hosts to assess known exposures. Only invoked when `active_scan` is on. |
+| Prioritize (Phase 3) | `prioritize.py` | Optional LLM step: ranks the few findings that matter via the Anthropic API. Only finding text is sent; degrades to a severity sort with no key or on error. |
+| Tooling | `tooling.py` | Runs subfinder/nuclei as external subprocesses (`have()` checks PATH; `run_jsonl()` parses their JSONL). A missing binary disables only its own step; Vigil never fails for it. |
+| Report | `report.py` | Renders a watch run or a scan run as Markdown. |
 | Notify | `notify.py` | Prints the report, writes it to `report_dir`, and sends Telegram only when there is something new. |
 
 ## Data flow
@@ -41,6 +46,44 @@ SQLite file.
                                               stdout · reports/*.md · Telegram
 ```
 
+## Scan data flow (Phase 3)
+
+`vigil scan` reuses ScopeGuard, State and the audit log, and adds an active step behind a hard gate.
+
+```
+ vigil.yaml ──► Config ──► ScopeGuard.refresh() ──► verified domains
+                                                          │
+                              ┌───────────────────────────┤
+                              ▼                            │
+                      Discovery (subfinder)                │  PASSIVE (OSINT, no traffic)
+                              │  subdomains                 │
+                              ▼                             │
+                      in_scope() filter ──► State.record_assets ──► "new asset" findings
+                              │
+   targets = verified domains + known in-scope hosts
+                              │
+                              ▼   (only if active_scan / --active)
+          for each target: ScopeGuard.assert_in_scope(host)   ◄── HARD GATE before any traffic
+                              │  in-scope targets only
+                              ▼
+                      Exposure (nuclei -no-interactsh) ──► in_scope() filter   ACTIVE (sends probes)
+                              │  Findings
+                              ▼
+                      Prioritize (LLM, optional) ──► ranked few; else severity sort
+                              │
+                              ▼
+                      State.record ──► new findings only ──► Report ──► Notify
+```
+
+- **Discovery is passive**: subfinder reads public sources and never touches your hosts.
+- **Exposure is active**: nuclei sends probe traffic. It runs only when `active_scan` is true (config)
+  or `--active` is passed, and only after each target passes `ScopeGuard.assert_in_scope()` — the hard
+  gate that proves the host is a verified domain or an in-scope subdomain before a single request goes
+  out. Findings are filtered to scope again afterwards, as defence in depth. `-no-interactsh` keeps
+  nuclei from calling out to a shared interaction server.
+- **Prioritisation sends only finding text** (titles, severities, details) to the API — no credentials,
+  nothing identifying the user — and is skipped cleanly if no key is set or the call fails.
+
 ## Adding a source
 
 1. Create `src/vigil/sources/<name>.py` with a class that implements the `Source` protocol: a short
@@ -56,22 +99,23 @@ SQLite file.
 6. Raise on hard failure (the runner isolates it); use `ctx.http` so the User-Agent is consistent.
 7. Add tests with mocked HTTP and a line in the README table and `docs/design-provenance.md`.
 
-## Planned multi-agent layout (phases 3-4)
+## Multi-agent layout (phases 3-4)
 
-Not implemented. Later phases split the work into agents coordinated by a single orchestrator. Every
-agent receives targets only through ScopeGuard, writes to the audit log, and any action that changes
-something requires human approval.
+Phases 3 and 4 split the work into agents coordinated by a single orchestrator (`scan.py` plays that
+role today). Every agent receives targets only through ScopeGuard, writes to the audit log, and any
+action that changes something requires human approval. The Discovery, Exposure and Prioritization
+agents now exist as the steps of `vigil scan`; the rest are still plans.
 
-| Agent | Phase | Job | LLM? |
-|---|---|---|---|
-| Coordinator | 3 | Schedules agents, enforces scope and approvals, merges results | Optional (planning); policy checks are deterministic |
-| Scope | 1 (exists) | Ownership proof and re-verification | No |
-| Threat Intel / Early Warning | 2 (exists) | Passive sources of this release | No (optional LLM summaries) |
-| Discovery | 3 | Subdomains and services of verified domains (e.g. subfinder) | No |
-| Exposure | 3 | Safe checks on discovered assets (e.g. nuclei with vetted templates) | No |
-| Prioritization | 3 | Ranks exposures by exploitability (KEV, EPSS) and business context | Yes |
-| Remediation | 3 | Explains fixes in plain language, drafts tickets/config changes | Yes |
-| Validation | 3 | Re-tests after a fix to confirm it closed the exposure | Partly (interpreting results) |
-| Deception | 4 | Plants and watches honeytokens and canaries on the sensor | No |
-| Detection | 4 | Spots attack patterns on the Linux sensor, including autonomous AI attack agents (machine-speed, systematic tool use) | Partly (classification) |
-| Response | 4 | Proposes containment inside your own network (block, isolate, rotate); runs only after human approval; never hacks back | Yes (proposal), deterministic execution |
+| Agent | Phase | Job | LLM? | Status |
+|---|---|---|---|---|
+| Coordinator | 3 | Schedules agents, enforces scope and approvals, merges results | Optional (planning); policy checks are deterministic | Partial (`scan.py` orchestrates the Phase 3 steps) |
+| Scope | 1 | Ownership proof and re-verification | No | Done |
+| Threat Intel / Early Warning | 2 | Passive sources of the v0.1 release | No (optional LLM summaries) | Done |
+| Discovery | 3 | Subdomains and services of verified domains (e.g. subfinder) | No | Done (`sources/discovery.py`) |
+| Exposure | 3 | Safe checks on discovered assets (e.g. nuclei with vetted templates) | No | Done (`sources/exposure.py`) |
+| Prioritization | 3 | Ranks exposures by exploitability (KEV, EPSS) and business context | Yes | Done (`prioritize.py`) |
+| Remediation | 3 | Explains fixes in plain language, drafts tickets/config changes | Yes | Planned |
+| Validation | 3 | Re-tests after a fix to confirm it closed the exposure | Partly (interpreting results) | Planned |
+| Deception | 4 | Plants and watches honeytokens and canaries on the sensor | No | Planned |
+| Detection | 4 | Spots attack patterns on the Linux sensor, including autonomous AI attack agents (machine-speed, systematic tool use) | Partly (classification) | Planned |
+| Response | 4 | Proposes containment inside your own network (block, isolate, rotate); runs only after human approval; never hacks back | Yes (proposal), deterministic execution | Planned |
