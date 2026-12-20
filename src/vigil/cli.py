@@ -32,6 +32,7 @@ products:
   - {vendor: microsoft, product: exchange server}
   - {vendor: fortinet, product: fortios}
 keywords: []            # brand words for lookalike domains; default = domain names
+# Every KEV match is at least HIGH; one with EPSS >= this is raised to CRITICAL.
 epss_threshold: 0.1
 hibp_api_key: ${HIBP_API_KEY}
 notify:

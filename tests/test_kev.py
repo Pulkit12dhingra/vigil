@@ -53,12 +53,12 @@ def _by_cve(findings):
 def test_matching_severity_and_fields(ctx):
     respx.get(KEV_URL).mock(return_value=httpx.Response(200, json=CATALOG))
     epss = respx.get(EPSS_URL).mock(return_value=httpx.Response(200, json={"data": [
-        {"cve": "CVE-2021-0001", "epss": "0.97", "percentile": "0.999"},
+        {"cve": "CVE-2021-0001", "epss": "0.05", "percentile": "0.40"},   # below default threshold 0.1
     ]}))
     found = _by_cve(KevExposure().collect(ctx))
 
     assert set(found) == {"CVE-2021-0001", "CVE-2021-0002", "CVE-2021-0003"}
-    assert found["CVE-2021-0001"].severity == Severity.HIGH        # old, no ransomware
+    assert found["CVE-2021-0001"].severity == Severity.HIGH        # old, no ransomware, low EPSS
     assert found["CVE-2021-0002"].severity == Severity.CRITICAL    # ransomware
     assert found["CVE-2021-0003"].severity == Severity.CRITICAL    # added 3 days ago
 
@@ -66,13 +66,28 @@ def test_matching_severity_and_fields(ctx):
     assert f.key == "CVE-2021-0001:microsoft:exchange"
     assert f.asset == "microsoft:exchange"      # exactly the declared product, so runner keeps it
     assert f.url == "https://nvd.nist.gov/vuln/detail/CVE-2021-0001"
-    assert "97.0%" in f.detail and "Apply mitigations" in f.detail and "2021-01-15" in f.detail
+    assert "5.0%" in f.detail and "Apply mitigations" in f.detail and "2021-01-15" in f.detail
     assert "EPSS: n/a" in found["CVE-2021-0002"].detail
 
     # One batched EPSS call containing all matched CVEs.
     assert epss.call_count == 1
     sent = epss.calls.last.request.url.params["cve"].split(",")
     assert sorted(sent) == ["CVE-2021-0001", "CVE-2021-0002", "CVE-2021-0003"]
+
+
+@respx.mock
+def test_epss_above_threshold_bumps_high_to_critical(ctx):
+    # An old, non-ransomware CVE is HIGH by default, but a high EPSS score
+    # (>= config.epss_threshold) raises it to CRITICAL.
+    respx.get(KEV_URL).mock(return_value=httpx.Response(200, json={"vulnerabilities": [
+        _vuln("CVE-2021-0001", "Microsoft", "Exchange Server"),
+    ]}))
+    respx.get(EPSS_URL).mock(return_value=httpx.Response(200, json={"data": [
+        {"cve": "CVE-2021-0001", "epss": "0.80", "percentile": "0.99"},
+    ]}))
+    f = KevExposure().collect(ctx)[0]
+    assert f.severity == Severity.CRITICAL
+    assert "threshold" in f.detail.lower()
 
 
 @respx.mock

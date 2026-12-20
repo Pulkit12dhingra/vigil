@@ -19,8 +19,9 @@ products:
 # (e.g. "example" for example.com).
 keywords: []
 
-# EPSS score (0..1, probability of exploitation in the next 30 days) used by
-# kev-exposure to decide which matches are urgent.
+# EPSS score (0..1, probability of exploitation in the next 30 days).
+# Every KEV match is already at least HIGH; a match whose EPSS is at or above
+# this threshold is raised to CRITICAL. Lower it to be alerted more loudly.
 epss_threshold: 0.1
 
 # Have I Been Pwned key for breach-exposure. Empty = source skipped.

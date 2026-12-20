@@ -13,6 +13,22 @@ something new.
 > traffic to your systems or anyone else's. It is early software: expect rough edges and false
 > positives, and treat its output as a prompt to look, not as a verdict.
 
+## Contents
+
+- [Why](#why)
+- [What it checks](#what-it-checks)
+- [Quickstart](#quickstart)
+- [Example report](#example-report)
+- [Command reference](#command-reference)
+- [Configuration reference](#configuration-reference)
+- [Ownership verification (mandatory)](#ownership-verification-mandatory)
+- [How it works](#how-it-works)
+- [Development](#development)
+- [Troubleshooting](#troubleshooting)
+- [Roadmap and editions](#roadmap-and-editions)
+- [Responsible use, security, provenance](#responsible-use-security-provenance)
+- [License](#license)
+
 ## Why
 
 Most attacks leave traces before they land. Phishing campaigns register lookalike domains and get
@@ -81,6 +97,70 @@ findings, verified scope, audit log) and `reports/`. The container runs as the u
 `vigil` (uid 10001); on a Linux host, make `./data` writable for it (`sudo chown 10001 data`) or add
 `--user "$(id -u):$(id -g)"`.
 
+## Example report
+
+`vigil watch` prints Markdown to the terminal, writes a copy under `reports/` if `report_dir` is set,
+and sends it to Telegram if configured. A run with findings looks like this:
+
+```markdown
+# Vigil · my-company · 2026-12-20
+
+Checked: example.com
+
+**2 new signal(s)**
+
+🔴 **CVE-2024-21412 exploited in the wild: Microsoft Windows SmartScreen**  (critical, kev-exposure)
+   CVE-2024-21412 affects Microsoft Windows, which you declared you run as microsoft:windows.
+   CISA lists it as a Known Exploited Vulnerability (added 2024-02-13). It is known to be used in
+   ransomware campaigns. EPSS 94.0% chance of exploitation in the next 30 days (percentile 99%).
+   Required action: Apply mitigations per vendor instructions. If you run an affected version, patch
+   or mitigate first, then check logs for signs of compromise.
+   https://nvd.nist.gov/vuln/detail/CVE-2024-21412
+
+🟠 **Lookalike domain: example-login.com**  (high, ct-lookalike)
+   A certificate was just issued for example-login.com, which imitates example.com and contains a
+   phishing keyword. This often precedes a phishing campaign. Monitor it, report it to the registrar
+   and CA abuse contacts, warn your helpdesk, and consider a takedown or UDRP complaint.
+   https://crt.sh/?q=example-login.com
+```
+
+When nothing changed since the last run, the report ends with `Nothing new since the last run. ✅`, and
+Telegram is left alone so you are only pinged when there is something to look at.
+
+## Command reference
+
+| Command | What it does |
+|---|---|
+| `vigil init` | Write a starter `vigil.yaml` (refuses to overwrite an existing one). |
+| `vigil scope show` | Print the proof (DNS TXT or well-known file) each declared domain needs, and its status. |
+| `vigil scope verify` | Check the proof for every declared domain now. Exits non-zero if any fails. |
+| `vigil sources` | List the available early-warning sources. |
+| `vigil watch` | Run every enabled source over the verified scope and report what is new. |
+| `vigil watch --every N` | Same, then repeat every `N` hours (used by the Docker image, default 24). |
+| `vigil audit` | Verify the hash-chained audit log has not been edited. |
+
+Global options: `--config / -c PATH` (or `VIGIL_CONFIG`) points at the config file; `VIGIL_STATE_DIR`
+overrides where state is kept (default `.vigil`).
+
+## Configuration reference
+
+`vigil.yaml` (see [`vigil.example.yaml`](vigil.example.yaml) for the commented version):
+
+| Key | Type | Meaning |
+|---|---|---|
+| `organization` | string | Name shown at the top of the report. |
+| `domains` | list | The domains you own. **Required.** Each must pass ownership verification before it is checked. |
+| `products` | list of `{vendor, product}` | Software you run, matched against CISA KEV. Vendor must match; product matches as a substring. |
+| `keywords` | list | Brand words used to find lookalike domains. Defaults to the first label of each domain. |
+| `epss_threshold` | float 0–1 | Every KEV match is at least HIGH; one whose EPSS is at or above this is raised to CRITICAL. |
+| `hibp_api_key` | string | Have I Been Pwned key for `breach-exposure`. Empty ⇒ source skipped. Use `${HIBP_API_KEY}`. |
+| `notify.report_dir` | string | Directory to save each report as a Markdown file. Empty ⇒ stdout only. |
+| `notify.telegram_bot_token` | string | Telegram bot token; with the chat id, sends the report when there is news. |
+| `notify.telegram_chat_id` | string | Telegram chat id to send to. |
+| `state_dir` | string | Where to keep SQLite state. Overridden by `VIGIL_STATE_DIR`. |
+
+Any `${VAR}` value is read from the environment, so secrets stay out of the file.
+
 ## Ownership verification (mandatory)
 
 Vigil will not look at a domain until you prove you control it. `vigil scope show` gives each domain
@@ -100,28 +180,85 @@ every check to proof of control keeps Vigil a tool for watching your own house, 
 foundation later phases (which will do active checks) depend on. Products are declared, not verified,
 because KEV matching only compares your list against a public catalogue and touches no system.
 
-## Roadmap
+## How it works
 
-1. **Scope verification** - prove ownership before anything runs (done).
-2. **Passive early warning** - certificate transparency, KEV/EPSS, breach data, reports and alerts
+```
+vigil.yaml ──> Config
+                 │
+                 ▼
+            ScopeGuard ──(DNS TXT / well-known)──> verified domains only
+                 │                                        │
+                 ▼                                        ▼
+               State  <──audit log (hash chain)──    Runner ──> each Source.collect()
+            (SQLite)                                     │        · ct-lookalike (crt.sh)
+                 │   seen findings, dedup                │        · kev-exposure (KEV + EPSS)
+                 │                                        │        · breach-exposure (HIBP)
+                 └──────────> new findings ──> Report (Markdown) ──> Notify (stdout / file / Telegram)
+```
+
+- **ScopeGuard** gates everything; nothing reaches a source for an unverified domain.
+- **State** is a local SQLite file: which findings have been seen (so you are told once), which domains
+  are verified, and a tamper-evident audit log.
+- A **Source** is passive by contract: it reads public data and returns `Finding`s. One failing feed is
+  recorded and the others still run.
+- Adding a source: implement the `Source` protocol in `src/vigil/sources/`, register it in
+  `sources/__init__.py`, keep it passive, and make each finding's `asset` a domain in scope (or a
+  declared `vendor:product`). See [docs/architecture.md](docs/architecture.md).
+
+## Development
+
+```bash
+uv venv && uv pip install -e '.[dev]'
+.venv/bin/pytest            # 56 tests, all offline (HTTP mocked with respx)
+```
+
+The test suite makes no network calls, so it is safe to run in CI. The project layout, the `Source`
+contract and the planned multi-agent design for later phases are documented in
+[docs/architecture.md](docs/architecture.md).
+
+## Troubleshooting
+
+- **`scope verify` fails right after adding the DNS record.** DNS changes take time to propagate; wait
+  and retry. Check with `dig TXT _vigil.<domain>`.
+- **`breach-exposure` returns a 401/403 error.** The HIBP key is missing or the domain is not verified
+  in your Have I Been Pwned dashboard. Domain search only works for domains HIBP has confirmed you own.
+- **`ct-lookalike` sometimes reports nothing or an error.** crt.sh is public and occasionally returns
+  502/404; Vigil tolerates this and simply has nothing to report that run. It only errors if *every*
+  keyword query fails.
+- **Docker on Linux can't write to `./data`.** The container runs as uid 10001. `sudo chown 10001 data`
+  or run with `--user "$(id -u):$(id -g)"`.
+- **Lots of lookalike findings.** Lower the noise by setting precise `keywords`, or treat MEDIUM
+  findings as "glance" and HIGH as "act".
+
+## Roadmap and editions
+
+Planned in four phases; each is useful on its own:
+
+1. **Scope verification** — prove ownership before anything runs (done).
+2. **Passive early warning** — certificate transparency, KEV/EPSS, breach data, reports and alerts
    (**this release**).
-3. **Discovery and exposure assessment** - asset discovery and safe checks with tools like subfinder
+3. **Discovery and exposure assessment** — asset discovery and safe checks with tools like subfinder
    and nuclei, strictly limited to verified scope; LLM-assisted prioritisation, remediation guidance
    and validation that a fix worked.
-4. **Linux sensor** - a mini PC or Raspberry Pi on your network with deception (honeytokens,
-   canaries), detection of autonomous AI attack agents (research agents such as Stanford's ARTEMIS,
-   offensive frameworks such as HexStrike-AI or Villager) and automated response that a human approves.
+4. **Linux sensor** — a mini PC or Raspberry Pi on your network with deception (honeytokens, canaries),
+   detection of autonomous AI attack agents (research agents such as Stanford's ARTEMIS, offensive
+   frameworks such as HexStrike-AI or Villager) and automated response that a human approves.
 
 Phases 3 and 4 are plans, not code. Vigil will never "hack back": responses stay inside your own
 environment. See [docs/architecture.md](docs/architecture.md) for the planned agent layout.
 
+The intended shape is **open core**: this Community edition (everything in this repo, Apache-2.0) stays
+free and self-hostable, and a later Sensor/Pro edition packages the phase-4 appliance with managed
+hosting and support. Hardening such as anti-tamper and reverse-engineering resistance belongs to that
+shipped appliance, not to this open source core.
+
 ## Responsible use, security, provenance
 
-- [ACCEPTABLE_USE.md](ACCEPTABLE_USE.md) - defensive use on assets you own or are authorised to assess.
-- [SECURITY.md](SECURITY.md) - how to report a vulnerability in Vigil.
-- [CONTRIBUTING.md](CONTRIBUTING.md) - including the clean-room rule.
-- [docs/design-provenance.md](docs/design-provenance.md) - what public sources the design draws on.
-- [docs/architecture.md](docs/architecture.md) - components, data flow, how to add a source.
+- [ACCEPTABLE_USE.md](ACCEPTABLE_USE.md) — defensive use on assets you own or are authorised to assess.
+- [SECURITY.md](SECURITY.md) — how to report a vulnerability in Vigil.
+- [CONTRIBUTING.md](CONTRIBUTING.md) — including the clean-room rule.
+- [docs/design-provenance.md](docs/design-provenance.md) — what public sources the design draws on.
+- [docs/architecture.md](docs/architecture.md) — components, data flow, how to add a source.
 
 ## License
 

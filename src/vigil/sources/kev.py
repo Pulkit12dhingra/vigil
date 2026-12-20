@@ -52,9 +52,10 @@ class KevExposure:
 
         epss = _fetch_epss(ctx.http, sorted({v["cveID"] for v, _ in matches}))
         today = datetime.now(timezone.utc).date()
-        return [self._finding(v, p, epss.get(v["cveID"]), today) for v, p in matches]
+        threshold = ctx.config.epss_threshold
+        return [self._finding(v, p, epss.get(v["cveID"]), today, threshold) for v, p in matches]
 
-    def _finding(self, v: dict, p: Product, e: _Epss | None, today: date) -> Finding:
+    def _finding(self, v: dict, p: Product, e: _Epss | None, today: date, threshold: float) -> Finding:
         cve = v["cveID"]
         vendor, product = p.vendor.lower(), p.product.lower()
         added = _parse_date(v.get("dateAdded"))
@@ -65,6 +66,12 @@ class KevExposure:
             severity, why = Severity.CRITICAL, "It is known to be used in ransomware campaigns."
         elif recent:
             severity, why = Severity.CRITICAL, "It was added to the catalog in the last 30 days."
+        elif e is not None and e.score >= threshold:
+            severity, why = (
+                Severity.CRITICAL,
+                f"Its EPSS score ({e.score:.0%}) is at or above your alert threshold "
+                f"({threshold:.0%}).",
+            )
         else:
             severity, why = Severity.HIGH, "It is being exploited in the wild."
 
