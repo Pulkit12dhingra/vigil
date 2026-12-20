@@ -1,16 +1,18 @@
 <div align="center">
 
-# 🛡️ Vigil
+<img src="docs/banner.svg" alt="Vigil — Know you're being targeted, before the attack. Open-source defensive early warning." width="100%">
 
-### Know you're being targeted — *before* the attack.
+<br>
+<br>
 
 Open-source early warning for an attack surface you have **proven you own**.
 
-![License](https://img.shields.io/badge/license-AGPL%203.0-blue.svg)
-![Python](https://img.shields.io/badge/python-3.11%2B-blue.svg)
-![Status](https://img.shields.io/badge/status-v0.1%20early-orange.svg)
-![Tests](https://img.shields.io/badge/tests-177%20passing-brightgreen.svg)
-![Defensive only](https://img.shields.io/badge/scope-defensive%20only-informational.svg)
+[![License](https://img.shields.io/badge/license-AGPL--3.0-30363d?style=flat-square&labelColor=16191e)](LICENSE)
+[![Python](https://img.shields.io/badge/python-3.11%2B-30363d?style=flat-square&labelColor=16191e)](pyproject.toml)
+![Status](https://img.shields.io/badge/status-v0.1%20early-ffb020?style=flat-square&labelColor=16191e)
+![Tests](https://img.shields.io/badge/tests-177%20passing-2ea043?style=flat-square&labelColor=16191e)
+![Scope](https://img.shields.io/badge/scope-defensive%20only-ffb020?style=flat-square&labelColor=16191e)
+[![Stars](https://img.shields.io/github/stars/buildwithsabba/vigil?style=flat-square&labelColor=16191e&color=30363d)](https://github.com/buildwithsabba/vigil/stargazers)
 
 **Passive by default** · **scope-verified ownership** · **tamper-evident audit log**
 
@@ -229,6 +231,11 @@ overrides where state is kept (default `.vigil`).
 
 `vigil.yaml` (see [`vigil.example.yaml`](vigil.example.yaml) for the commented version):
 
+<details>
+<summary><b>All configuration keys</b> &nbsp;·&nbsp; identity, sources, Phase 3 scan, notifications, state &nbsp;— click to expand</summary>
+
+<br>
+
 | Key | Type | Meaning |
 |---|---|---|
 | `organization` | string | Name shown at the top of the report. |
@@ -252,6 +259,8 @@ overrides where state is kept (default `.vigil`).
 
 Any `${VAR}` value is read from the environment, so secrets stay out of the file.
 
+</details>
+
 ## Ownership verification (mandatory)
 
 Vigil will not look at a domain until you prove you control it. `vigil scope show` gives each domain
@@ -273,18 +282,40 @@ because KEV matching only compares your list against a public catalogue and touc
 
 ## How it works
 
-```
-vigil.yaml ──> Config
-                 │
-                 ▼
-            ScopeGuard ──(DNS TXT / well-known)──> verified domains only
-                 │                                        │
-                 ▼                                        ▼
-               State  <──audit log (hash chain)──    Runner ──> each Source.collect()
-            (SQLite)                                     │        · ct-lookalike (crt.sh)
-                 │   seen findings, dedup                │        · kev-exposure (KEV + EPSS)
-                 │                                        │        · breach-exposure (HIBP)
-                 └──────────> new findings ──> Report (Markdown) ──> Notify (stdout / file / Telegram)
+```mermaid
+flowchart TD
+    Y["vigil.yaml"] --> C["Config"]
+    C --> SG{{"ScopeGuard<br/>gates everything"}}
+    SG -->|"verified domains only<br/>(DNS TXT / .well-known proof)"| RUN["Runner"]
+
+    subgraph SRC[" Passive sources · read public data only "]
+        direction LR
+        CT["ct-lookalike<br/>crt.sh"]
+        KEV["kev-exposure<br/>CISA KEV + EPSS"]
+        BR["breach-exposure<br/>Have I Been Pwned"]
+    end
+
+    RUN --> CT & KEV & BR
+    SENSOR["vigil sensor · Phase 4<br/>deception: honeypot + canaries"]
+
+    CT --> NEW["New findings<br/>(deduped, reported once)"]
+    KEV --> NEW
+    BR --> NEW
+    SENSOR -.->|"opt-in · CRITICAL hits"| NEW
+
+    SG -.-> AUDIT[("Audit log<br/>hash chain")]
+    NEW --> STATE[("State · SQLite<br/>seen findings · verified scope")]
+    NEW --> REP["Report · Markdown"]
+    REP --> NOT["Notify<br/>stdout · file · Telegram · email"]
+
+    classDef gate fill:#16191e,stroke:#ffb020,stroke-width:2px,color:#e7e9ed;
+    classDef node fill:#101216,stroke:#30363d,color:#e7e9ed;
+    classDef store fill:#101216,stroke:#5c626b,color:#969ba4;
+    classDef crit fill:#16191e,stroke:#ff5555,stroke-width:2px,color:#e7e9ed;
+    class SG gate;
+    class SENSOR crit;
+    class STATE,AUDIT store;
+    class Y,C,RUN,CT,KEV,BR,NEW,REP,NOT node;
 ```
 
 - **ScopeGuard** gates everything; nothing reaches a source for an unverified domain.
@@ -309,6 +340,11 @@ contract and the planned multi-agent design for later phases are documented in
 
 ## Troubleshooting
 
+<details>
+<summary><b>Common issues</b> &nbsp;·&nbsp; DNS propagation, HIBP 401/403, crt.sh flakiness, Docker permissions, noisy findings &nbsp;— click to expand</summary>
+
+<br>
+
 - **`scope verify` fails right after adding the DNS record.** DNS changes take time to propagate; wait
   and retry. Check with `dig TXT _vigil.<domain>`.
 - **`breach-exposure` returns a 401/403 error.** The HIBP key is missing or the domain is not verified
@@ -320,6 +356,8 @@ contract and the planned multi-agent design for later phases are documented in
   or run with `--user "$(id -u):$(id -g)"`.
 - **Lots of lookalike findings.** Lower the noise by setting precise `keywords`, or treat MEDIUM
   findings as "glance" and HIGH as "act".
+
+</details>
 
 ## Roadmap and editions
 
