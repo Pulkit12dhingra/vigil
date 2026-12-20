@@ -13,10 +13,12 @@ RUN pip wheel --wheel-dir /wheels .
 # subfinder (passive subdomain discovery) and nuclei (active exposure checks)
 # are ProjectDiscovery Go tools (MIT). Vigil runs them as separate processes
 # and never links them, so their licence stays separate from ours.
+# Versions are pinned for reproducible builds; bump them deliberately (a newer
+# subfinder/nuclei may also require a newer golang base image above).
 FROM golang:1.26-bookworm AS tools
 ENV CGO_ENABLED=0
-RUN go install github.com/projectdiscovery/subfinder/v2/cmd/subfinder@latest \
- && go install github.com/projectdiscovery/nuclei/v3/cmd/nuclei@latest
+RUN go install github.com/projectdiscovery/subfinder/v2/cmd/subfinder@v2.17.0 \
+ && go install github.com/projectdiscovery/nuclei/v3/cmd/nuclei@v3.11.1
 
 # --- runtime stage: only the installed package, no build tooling ---------
 FROM python:3.12-slim
