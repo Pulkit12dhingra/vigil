@@ -16,6 +16,13 @@ from vigil.sources.ct import CTLookalike, _typosquat_target
 CRT = "https://crt.sh/"
 
 
+@pytest.fixture(autouse=True)
+def _stub_certspotter(monkeypatch):
+    # These tests exercise the crt.sh (lookalike) path; neutralise the Cert Spotter
+    # backend so it makes no network call and counts as "answered with nothing".
+    monkeypatch.setattr(CTLookalike, "_certspotter", lambda self, http, domain: [])
+
+
 def _ts(days_ago: int) -> str:
     return (datetime.now(timezone.utc) - timedelta(days=days_ago)).strftime("%Y-%m-%dT%H:%M:%S")
 
@@ -125,15 +132,29 @@ def test_timeout_tolerant_per_keyword():
 
 
 @respx.mock
-def test_all_keywords_failing_raises(ctx):
+def test_both_providers_failing_raises(ctx, monkeypatch):
+    # crt.sh fails AND Cert Spotter fails -> hard failure.
     respx.get(CRT).mock(side_effect=httpx.ConnectTimeout("down"))
+
+    def boom(self, http, domain):
+        raise httpx.ConnectError("certspotter down")
+    monkeypatch.setattr(CTLookalike, "_certspotter", boom)
     with pytest.raises(RuntimeError):
         CTLookalike().collect(ctx)
 
 
-def test_enabled_needs_keywords():
+@respx.mock
+def test_crtsh_failure_tolerated_when_certspotter_ok(ctx):
+    # crt.sh is down but the backup answered: no raise, run still succeeds.
+    respx.get(CRT).mock(side_effect=httpx.ConnectTimeout("down"))
+    assert CTLookalike().collect(ctx) == []   # certspotter stub returns nothing, but no error
+
+
+def test_enabled_needs_a_source():
     with httpx.Client() as http:
-        on = Context(config=Config("A", ["a.com"], keywords=["a"]), domains=["a.com"], http=http)
-        off = Context(config=Config("A", ["a.com"]), domains=["a.com"], http=http)
-        assert CTLookalike().enabled(on)
+        kw = Context(config=Config("A", ["a.com"], keywords=["a"]), domains=[], http=http)
+        dom = Context(config=Config("A", ["a.com"], keywords=[]), domains=["a.com"], http=http)
+        off = Context(config=Config("A", ["a.com"], keywords=[]), domains=[], http=http)
+        assert CTLookalike().enabled(kw)    # keyword search possible
+        assert CTLookalike().enabled(dom)   # Cert Spotter monitoring possible
         assert not CTLookalike().enabled(off)

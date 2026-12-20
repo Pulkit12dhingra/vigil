@@ -1,11 +1,18 @@
-"""Certificate Transparency lookalike detection.
+"""Certificate Transparency monitoring and lookalike detection.
 
 Attackers who prepare a phishing campaign usually get a TLS certificate for
 their fake site first, and every publicly trusted certificate is logged in
-Certificate Transparency. We search the public crt.sh index for names that
-contain the organisation's brand keywords (or look like typos of its domains)
-and were issued recently. We only read crt.sh; we never contact the
-lookalike sites themselves.
+Certificate Transparency. This source reads CT from two independent providers:
+
+  * crt.sh  — a keyword/wildcard search that finds brand lookalike and typosquat
+    domains. Powerful, but frequently returns 502s, so it is best-effort.
+  * Cert Spotter — reliable issuance monitoring for the organisation's own
+    domains and their subdomains (no API key needed). This is the backup CT
+    source: when crt.sh is down, Vigil still sees certificates issued for your
+    own names, which can reveal mis-issuance or an unexpected new service.
+
+We only read these public CT APIs; we never contact the certificate's site.
+The run only fails if BOTH providers fail.
 """
 
 from __future__ import annotations
@@ -20,9 +27,12 @@ from ..models import Finding, Severity
 from .base import Context
 
 CRT_SH = "https://crt.sh/"
+CERTSPOTTER = "https://api.certspotter.com/v1/issuances"
 LOOKBACK = timedelta(days=30)
 MAX_NAMES = 500           # cap per run: crt.sh can return thousands of rows
 QUERY_TIMEOUT = 60.0      # crt.sh is slow; give it time, but never hang forever
+CERTSPOTTER_TIMEOUT = 30.0
+CERTSPOTTER_MAX_PAGES = 20   # bound the cost for a domain with many certificates
 
 PHISHY_WORDS = ("login", "secure", "account", "verify", "pay", "support", "mail", "sso", "portal")
 
@@ -45,25 +55,45 @@ class _Hit:
 
 class CTLookalike:
     name = "ct-lookalike"
-    description = "New TLS certificates for domains imitating your brand (crt.sh)"
+    description = "New TLS certificates imitating your brand (crt.sh) or issued for your domains (Cert Spotter)"
 
     def enabled(self, ctx: Context) -> bool:
-        return bool(ctx.config.keywords)
+        # crt.sh needs keywords; Cert Spotter needs verified domains. Enabled if either applies.
+        return bool(ctx.config.keywords) or bool(ctx.domains)
 
     def collect(self, ctx: Context) -> list[Finding]:
-        # Anything the org declares is "ours", verified or not: never flag it.
+        # Anything the org declares is "ours", verified or not: never flag it as a lookalike.
         owned = sorted({d.lower().rstrip(".") for d in [*ctx.config.domains, *ctx.domains]})
         keywords = [k.lower() for k in ctx.config.keywords if k.strip()]
         since = datetime.now(timezone.utc) - LOOKBACK
 
+        findings: list[Finding] = []
+        crtsh_ok = self._collect_crtsh(ctx, owned, keywords, since, findings)
+        certspotter_ok = self._collect_certspotter(ctx, since, findings)
+
+        # Only a hard failure when BOTH CT providers failed; otherwise the backup
+        # keeps the source useful even while crt.sh is returning 502s.
+        attempted_crtsh = bool(keywords)
+        attempted_cs = bool(ctx.domains)
+        if (attempted_crtsh or attempted_cs) and not (crtsh_ok or certspotter_ok):
+            raise RuntimeError("both CT providers failed (crt.sh and Cert Spotter)")
+        return findings
+
+    # -- crt.sh (lookalike keyword search) -----------------------------------
+
+    def _collect_crtsh(self, ctx: Context, owned: list[str], keywords: list[str],
+                       since: datetime, out: list[Finding]) -> bool:
+        """Returns True if crt.sh answered at least one keyword (even with no hits)."""
+        if not keywords:
+            return False
         hits: dict[str, _Hit] = {}
-        failures = 0
+        answered = 0
         for kw in keywords:
             try:
                 rows = self._query(ctx.http, kw)
             except (httpx.HTTPError, ValueError):
-                failures += 1          # crt.sh is flaky: one bad keyword must not sink the run
-                continue
+                continue               # crt.sh is flaky: one bad keyword must not sink the run
+            answered += 1
             for row in rows:
                 if len(hits) >= MAX_NAMES:
                     break
@@ -76,15 +106,92 @@ class CTLookalike:
                     if _is_owned(name, owned) or name in hits:
                         continue
                     hits[name] = _Hit(name, issued, row.get("id"))
-        if keywords and failures == len(keywords):
-            raise RuntimeError("crt.sh did not answer for any keyword (timeout or error)")
-
-        findings: list[Finding] = []
         for hit in hits.values():
             f = self._classify(hit, keywords, owned, ctx.domains)
             if f is not None:
-                findings.append(f)
-        return findings
+                out.append(f)
+        return answered > 0
+
+    # -- Cert Spotter (own-domain issuance monitoring) -----------------------
+
+    def _collect_certspotter(self, ctx: Context, since: datetime, out: list[Finding]) -> bool:
+        """Returns True if Cert Spotter answered for at least one verified domain."""
+        if not ctx.domains:
+            return False
+        answered = 0
+        seen: set[str] = set()
+        for domain in ctx.domains:
+            try:
+                issuances = self._certspotter(ctx.http, domain)
+            except (httpx.HTTPError, ValueError):
+                continue
+            answered += 1
+            for iss in issuances:
+                issued = _parse_iso(iss.get("not_before"))
+                if issued is None or issued < since:
+                    continue
+                sha = str(iss.get("cert_sha256", ""))[:64]
+                for name in iss.get("dns_names", []):
+                    name = str(name).strip().lower().rstrip(".")
+                    while name.startswith("*."):
+                        name = name[2:]
+                    # Only names inside this verified domain, and report each cert+name once.
+                    if not (name == domain or name.endswith("." + domain)):
+                        continue
+                    dedup = f"{sha}:{name}"
+                    if dedup in seen:
+                        continue
+                    seen.add(dedup)
+                    out.append(self._cert_finding(name, issued, sha))
+        return answered > 0
+
+    def _certspotter(self, http: httpx.Client, domain: str) -> list[dict]:
+        """All issuances Cert Spotter knows for a domain and its subdomains.
+
+        The API returns issuances oldest-first, paginated by `after=<id>`. We page
+        to the end (newest last), bounded by CERTSPOTTER_MAX_PAGES.
+        """
+        results: list[dict] = []
+        after: str | None = None
+        for _ in range(CERTSPOTTER_MAX_PAGES):
+            params: list[tuple[str, str]] = [
+                ("domain", domain),
+                ("include_subdomains", "true"),
+                ("expand", "dns_names"),
+                ("expand", "not_before"),
+                ("expand", "cert_sha256"),
+            ]
+            if after is not None:
+                params.append(("after", after))
+            resp = http.get(CERTSPOTTER, params=params, timeout=CERTSPOTTER_TIMEOUT)
+            resp.raise_for_status()
+            page = resp.json()
+            if not isinstance(page, list) or not page:
+                break
+            results.extend(page)
+            after = str(page[-1].get("id", ""))
+            if not after or len(page) < 100:   # last page
+                break
+        return results
+
+    def _cert_finding(self, name: str, issued: datetime, sha: str) -> Finding:
+        day = issued.date().isoformat()
+        detail = (
+            f"A TLS certificate for {name} was logged in Certificate Transparency on {day} "
+            "(seen via Cert Spotter). If you or your provider issued it (for example a normal "
+            "renewal or a new service), no action is needed. If you did not expect a certificate "
+            "for this name, investigate: it can mean an unknown service, a mis-issuance, or an "
+            "attacker preparing infrastructure on your domain."
+        )
+        return Finding(
+            source=self.name,
+            key=f"cert:{sha}:{name}",
+            severity=Severity.LOW,
+            title=f"New certificate for {name}",
+            asset=name,
+            detail=detail,
+            url=f"{CRT_SH}?sha256={sha}" if sha else f"{CRT_SH}?q={quote(name)}",
+        )
 
     # -- crt.sh ---------------------------------------------------------------
 
@@ -162,6 +269,17 @@ def _issued_at(row: dict) -> datetime | None:
             continue
         return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
     return None
+
+
+def _parse_iso(raw: object) -> datetime | None:
+    """Parse an ISO-8601 timestamp (Cert Spotter's not_before), tz-aware in UTC."""
+    if not raw:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
 def _names(row: dict) -> set[str]:
